@@ -1,0 +1,59 @@
+{
+  admin off
+  email admin@${DOMAIN:-gestion.icecask.cm}
+}
+
+https://${DOMAIN:-gestion.icecask.cm} {
+  # Security headers
+  header {
+    Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+    X-Content-Type-Options "nosniff"
+    X-Frame-Options "DENY"
+    Referrer-Policy "strict-origin-when-cross-origin"
+    Permissions-Policy "geolocation=(), microphone=(), camera=()"
+  }
+
+  # API proxy
+  handle_path /api/* {
+    reverse_proxy api:3000 {
+      header_up Host {host}
+      header_up X-Real-IP {remote_host}
+      header_up X-Forwarded-For {remote_host}
+      header_up X-Forwarded-Proto {scheme}
+    }
+  }
+
+  # SSE - no buffering for real-time
+  handle_path /api/events {
+    reverse_proxy api:3000 {
+      header_up Host {host}
+      header_up X-Real-IP {remote_host}
+      header_up X-Forwarded-For {remote_host}
+      header_up X-Forwarded-Proto {scheme}
+      flush_interval -1
+    }
+  }
+
+  # Static files (React build)
+  handle {
+    root * /var/www/html
+    try_files {path} /index.html
+    file_server {
+      browse off
+    }
+    # Cache static assets
+    @static {
+      path /assets/*
+      path /icons/*
+      path /manifest.webmanifest
+      path /sw.js
+      path /workbox-*.js
+    }
+    header @static Cache-Control "public, max-age=31536000, immutable"
+  }
+}
+
+# HTTP redirect to HTTPS
+http://${DOMAIN:-gestion.icecask.cm} {
+  redir https://{host}{uri} permanent
+}

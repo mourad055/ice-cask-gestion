@@ -1,0 +1,64 @@
+{
+  admin off
+  local_certs
+}
+
+:80 {
+  # API proxy
+  handle_path /api/* {
+    reverse_proxy api:3000 {
+      header_up Host {host}
+      header_up X-Real-IP {remote_host}
+      header_up X-Forwarded-For {remote_host}
+      header_up X-Forwarded-Proto {scheme}
+    }
+  }
+
+  # SSE - no buffering
+  handle_path /api/events {
+    reverse_proxy api:3000 {
+      header_up Host {host}
+      header_up X-Real-IP {remote_host}
+      header_up X-Forwarded-For {remote_host}
+      header_up X-Forwarded-Proto {scheme}
+      flush_interval -1
+    }
+  }
+
+  # Static files (web build)
+  handle {
+    root * /var/www/html
+    try_files {path} /index.html
+    file_server
+  }
+}
+
+# HTTPS with local certs for PWA testing
+:443 {
+  tls internal
+
+  handle_path /api/* {
+    reverse_proxy api:3000 {
+      header_up Host {host}
+      header_up X-Real-IP {remote_host}
+      header_up X-Forwarded-For {remote_host}
+      header_up X-Forwarded-Proto {scheme}
+    }
+  }
+
+  handle_path /api/events {
+    reverse_proxy api:3000 {
+      header_up Host {host}
+      header_up X-Real-IP {remote_host}
+      header_up X-Forwarded-For {remote_host}
+      header_up X-Forwarded-Proto {scheme}
+      flush_interval -1
+    }
+  }
+
+  handle {
+    root * /var/www/html
+    try_files {path} /index.html
+    file_server
+  }
+}

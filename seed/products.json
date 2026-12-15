@@ -1,0 +1,67 @@
+[
+  {
+    "name": "Château Margaux 2019",
+    "category": "Vin rouge",
+    "unit": "Btl",
+    "pack": 6,
+    "price": 450000,
+    "price_pack": 2500000,
+    "ref_cost": 280000,
+    "supplier": "GLOBAL WINE",
+    "barcode": "3760000000012",
+    "country": "FRA",
+    "note": "Grand cru classé, Margaux AOC"
+  },
+  {
+    "name": "Moët & Chandon Impérial",
+    "category": "Champagne",
+    "unit": "Btl",
+    "pack": 6,
+    "price": 650000,
+    "price_pack": 3600000,
+    "ref_cost": 420000,
+    "supplier": "GLOBAL WINE",
+    "barcode": "3760000000029",
+    "country": "FRA",
+    "note": "Brut, 12% vol"
+  },
+  {
+    "name": "Glenfiddich 12 ans",
+    "category": "Whisky",
+    "unit": "Btl",
+    "pack": 6,
+    "price": 380000,
+    "price_pack": 2100000,
+    "ref_cost": 250000,
+    "supplier": "SARL CEG IMPORT-EXPORT",
+    "barcode": "3760000000036",
+    "country": "SCO",
+    "note": "Single malt, Speyside"
+  },
+  {
+    "name": "Havana Club 7 ans",
+    "category": "Rhum",
+    "unit": "Btl",
+    "pack": 6,
+    "price": 220000,
+    "price_pack": 1200000,
+    "ref_cost": 150000,
+    "supplier": "LE VIGNEREON SARL",
+    "barcode": "3760000000043",
+    "country": "CUB",
+    "note": "Añejo, 40% vol"
+  },
+  {
+    "name": "33 Export Bouteille 65cl",
+    "category": "Bière",
+    "unit": "Btl",
+    "pack": 24,
+    "price": 6500,
+    "price_pack": 150000,
+    "ref_cost": 4500,
+    "supplier": "NET INTERMEDIAIRE SARL",
+    "barcode": "3760000000050",
+    "country": "CMR",
+    "note": "Lager, 5% vol"
+  }
+]

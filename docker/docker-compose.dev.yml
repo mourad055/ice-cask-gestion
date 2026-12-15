@@ -1,0 +1,52 @@
+version: '3.8'
+
+services:
+  db:
+    image: mysql:8.0
+    container_name: icecask-db-dev
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-changeme_root}
+      MYSQL_DATABASE: icecask
+      MYSQL_USER: icecask
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-changeme}
+      TZ: ${TZ:-Africa/Douala}
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --default-time-zone=+00:00
+      - --max_allowed_packet=64M
+    ports:
+      - "3306:3306"
+    volumes:
+      - icecask-db-dev:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p${MYSQL_ROOT_PASSWORD:-changeme_root}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - icecask-dev
+
+  # Caddy for local HTTPS (optional, for testing PWA/Service Worker)
+  # caddy:
+  #   image: caddy:2-alpine
+  #   container_name: icecask-caddy-dev
+  #   ports:
+  #     - "80:80"
+  #     - "443:443"
+  #     - "443:443/udp"
+  #   volumes:
+  #     - ./Caddyfile.dev:/etc/caddy/Caddyfile
+  #     - caddy-data:/data
+  #     - caddy-config:/config
+  #   networks:
+  #     - icecask-dev
+
+volumes:
+  icecask-db-dev:
+  # caddy-data:
+  # caddy-config:
+
+networks:
+  icecask-dev:
+    driver: bridge

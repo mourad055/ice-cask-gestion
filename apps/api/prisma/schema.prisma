@@ -1,0 +1,517 @@
+// Prisma Schema — Ice & Cask Gestion
+// PRD §7 : Modèle de données MySQL 8
+// Conventions : id = BigInt, dates = DateTime(3) UTC, montants = BigInt (FCFA)
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Utilisateurs et Auth ───
+
+model User {
+  id             BigInt   @id @default(autoincrement())
+  login          String   @unique @db.VarChar(50)
+  name           String   @db.VarChar(120)
+  role           Role     @default(vendeur)
+  passwordHash   String   @db.VarChar(255)
+  recoveryHash   String?  @db.VarChar(255)
+  active         Boolean  @default(true)
+  failedCount    Int      @default(0)
+  lockedUntil    DateTime?       @db.DateTime(3)
+  lastLoginAt    DateTime?       @db.DateTime(3)
+  createdAt      DateTime        @default(now()) @db.DateTime(3)
+  updatedAt      DateTime        @updatedAt @db.DateTime(3)
+
+  refreshTokens       RefreshToken[]
+  stockMovements      StockMovement[]
+  customerLedger      CustomerLedger[]
+  sales               Sale[]
+  purchaseOrders      PurchaseOrder[] @relation("POCreatedBy")
+  poReceptions        POReception[]
+  supplierPayments    SupplierPayment[]
+  expenses            Expense[] @relation("ExpenseCreatedBy")
+  validatedExpenses   Expense[] @relation("ExpenseValidatedBy")
+  cashClosures        CashClosure[]
+  auditLogs           AuditLog[]
+  createdCustomers    Customer[] @relation("CustomerCreator")
+
+  @@index([role])
+  @@index([active])
+}
+
+model RefreshToken {
+  id           BigInt   @id @default(autoincrement())
+  userId       BigInt
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash    String   @unique @db.Char(64)
+  deviceId     String   @db.Char(36)
+  expiresAt    DateTime   @db.DateTime(3)
+  revokedAt    DateTime?  @db.DateTime(3)
+  createdAt    DateTime   @default(now()) @db.DateTime(3)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+enum Role {
+  admin
+  gestionnaire
+  stock
+  comptable
+  vendeur
+}
+
+// ─── Réglages ───
+
+model Settings {
+  key       String   @id @db.VarChar(60)
+  value     Json
+  updatedAt DateTime   @updatedAt @db.DateTime(3)
+}
+
+// ─── Catalogue ───
+
+model Category {
+  id        BigInt   @id @default(autoincrement())
+  name      String   @unique @db.VarChar(80)
+  sort      Int      @default(0)
+  active    Boolean  @default(true)
+  products  Product[]
+
+  @@index([sort])
+}
+
+model Supplier {
+  id        BigInt   @id @default(autoincrement())
+  name      String   @unique @db.VarChar(120)
+  phone     String?  @db.VarChar(40)
+  note      String?  @db.VarChar(255)
+  active    Boolean  @default(true)
+  products  Product[]
+  purchaseOrders PurchaseOrder[]
+
+  @@index([name])
+}
+
+model Product {
+  id           BigInt   @id @default(autoincrement())
+  name         String   @db.VarChar(160)
+  categoryId   BigInt
+  category     Category @relation(fields: [categoryId], references: [id])
+  supplierId   BigInt?
+  supplier     Supplier? @relation(fields: [supplierId], references: [id])
+  barcode      String?  @unique @db.VarChar(64)
+  country      String?  @db.Char(3)
+  unitLabel    String   @default("Btl") @db.VarChar(20)
+  packSize     Int      @default(1)
+  price        BigInt   @default(0)
+  pricePack    BigInt?
+  refCost      BigInt   @default(0)
+  avgCost      BigInt   @default(0)
+  minStock     Int?
+  note         String?  @db.VarChar(255)
+  active       Boolean  @default(true)
+  legacyId     String?  @unique @db.VarChar(20)
+  createdAt    DateTime   @default(now()) @db.DateTime(3)
+  updatedAt    DateTime   @updatedAt @db.DateTime(3)
+
+  stockMovements StockMovement[]
+  saleLines      SaleLine[]
+  poLines        PurchaseOrderLine[]
+
+  @@index([name])
+  @@index([categoryId])
+  @@index([supplierId])
+  @@index([barcode])
+  @@index([active])
+}
+
+// ─── Stock Ledger (append-only) ───
+
+model StockMovement {
+  id           BigInt   @id @default(autoincrement())
+  productId    BigInt
+  product      Product  @relation(fields: [productId], references: [id])
+  type         StockMovementType
+  reason       AdjustmentReason?
+  qty          Int
+  unitCost     BigInt   @default(0)
+  refType      String?  @db.VarChar(20)
+  refId        BigInt?
+  note         String?  @db.VarChar(255)
+  userId       BigInt
+  user         User     @relation(fields: [userId], references: [id])
+  deviceId     String?  @db.Char(36)
+  clientUuid   String?  @unique @db.Char(36)
+  occurredAt   DateTime   @db.DateTime(3)
+  createdAt    DateTime   @default(now()) @db.DateTime(3)
+
+  @@index([productId, occurredAt])
+  @@index([type, occurredAt])
+  @@index([clientUuid])
+}
+
+enum StockMovementType {
+  initial
+  reception
+  sale
+  sale_cancel
+  adjustment
+}
+
+enum AdjustmentReason {
+  casse
+  offert
+  vol
+  inventaire
+  retour
+  correction
+}
+
+// ─── Clients et Ledger ───
+
+model Customer {
+  id              BigInt   @id @default(autoincrement())
+  name            String   @db.VarChar(120)
+  phone           String?  @db.VarChar(40)
+  note            String?  @db.VarChar(255)
+  cardCode        String   @unique @db.VarChar(20)
+  discountPct     Decimal  @default(0) @db.Decimal(4,1)
+  overdraftLimit  BigInt   @default(0)
+  bonusEnabled    Boolean  @default(true)
+  active          Boolean  @default(true)
+  createdBy       BigInt
+  creator         User     @relation("CustomerCreator", fields: [createdBy], references: [id])
+  createdAt       DateTime   @default(now()) @db.DateTime(3)
+  updatedAt       DateTime   @updatedAt @db.DateTime(3)
+
+  ledger          CustomerLedger[]
+  sales           Sale[]
+
+  @@index([cardCode])
+  @@index([name])
+  @@index([active])
+}
+
+model CustomerLedger {
+  id            BigInt   @id @default(autoincrement())
+  customerId    BigInt
+  customer      Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  type          CustomerLedgerType
+  amount        BigInt
+  method        PaymentMethod?
+  saleId        BigInt?
+  sale          Sale?    @relation(fields: [saleId], references: [id])
+  reversesId    BigInt?
+  reverses      CustomerLedger? @relation("Reversal", fields: [reversesId], references: [id])
+  reversedBy    CustomerLedger[] @relation("Reversal")
+  note          String?  @db.VarChar(255)
+  userId        BigInt
+  user          User     @relation(fields: [userId], references: [id])
+  deviceId      String?  @db.Char(36)
+  clientUuid    String?  @unique @db.Char(36)
+  occurredAt    DateTime   @db.DateTime(3)
+  createdAt     DateTime   @default(now()) @db.DateTime(3)
+
+  @@index([customerId, occurredAt])
+  @@index([clientUuid])
+  @@index([saleId])
+}
+
+enum CustomerLedgerType {
+  deposit
+  withdrawal
+  account_sale
+  loyalty_bonus
+  sale_cancel
+  reversal
+}
+
+// ─── Ventes ───
+
+model Sale {
+  id                 BigInt   @id @default(autoincrement())
+  number             String   @unique @db.VarChar(30)
+  occurredAt         DateTime   @db.DateTime(3)
+  subtotal           BigInt
+  customerDiscountPct Decimal @default(0) @db.Decimal(4,1)
+  customerDiscount   BigInt   @default(0)
+  extraDiscount      BigInt   @default(0)
+  total              BigInt
+  method             PaymentMethod
+  customerId         BigInt?
+  customer           Customer? @relation(fields: [customerId], references: [id])
+  bonus              BigInt   @default(0)
+  cashReceived       BigInt   @default(0)
+  changeGiven        BigInt   @default(0)
+  status             SaleStatus @default(ok)
+  cancelledAt        DateTime?  @db.DateTime(3)
+  cancelledBy        BigInt?
+  cancelReason       String?  @db.VarChar(255)
+  userId             BigInt
+  user               User     @relation(fields: [userId], references: [id])
+  deviceId           String?  @db.Char(36)
+  clientUuid         String   @unique @db.Char(36)
+  createdAt          DateTime   @default(now()) @db.DateTime(3)
+
+  lines              SaleLine[]
+  customerLedger     CustomerLedger[]
+
+  @@index([occurredAt])
+  @@index([userId, occurredAt])
+  @@index([customerId])
+  @@index([clientUuid])
+  @@index([status])
+}
+
+model SaleLine {
+  id            BigInt   @id @default(autoincrement())
+  saleId        BigInt
+  sale          Sale     @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  productId     BigInt
+  product       Product  @relation(fields: [productId], references: [id])
+  nameSnapshot  String   @db.VarChar(160)
+  soldAs        SoldAs   @default(unit)
+  unitsPer      Int      @default(1)
+  qty           Int
+  unitPrice     BigInt
+  unitCost      BigInt
+
+  @@index([saleId])
+  @@index([productId])
+}
+
+enum SaleStatus {
+  ok
+  cancelled
+}
+
+enum SoldAs {
+  unit
+  pack
+}
+
+enum PaymentMethod {
+  cash
+  momo
+  om
+  bank
+  account
+}
+
+// ─── Achats ───
+
+model PurchaseOrder {
+  id           BigInt   @id @default(autoincrement())
+  number       String   @unique @db.VarChar(30)
+  supplierId   BigInt?
+  supplier     Supplier? @relation(fields: [supplierId], references: [id])
+  supplierName String?  @db.VarChar(120)
+  orderDate    DateTime   @db.Date
+  reference    String?  @db.VarChar(120)
+  note         String?  @db.VarChar(255)
+  status       POStatus @default(draft)
+  createdBy    BigInt
+  creator      User     @relation("POCreatedBy", fields: [createdBy], references: [id])
+  clientUuid   String?  @unique @db.Char(36)
+  createdAt    DateTime   @default(now()) @db.DateTime(3)
+  updatedAt    DateTime   @updatedAt @db.DateTime(3)
+
+  lines        PurchaseOrderLine[]
+  receptions   POReception[]
+  payments     SupplierPayment[]
+
+  @@index([supplierId])
+  @@index([orderDate])
+  @@index([status])
+  @@index([clientUuid])
+}
+
+model PurchaseOrderLine {
+  id           BigInt   @id @default(autoincrement())
+  poId         BigInt
+  po           PurchaseOrder @relation(fields: [poId], references: [id], onDelete: Cascade)
+  productId    BigInt
+  product      Product  @relation(fields: [productId], references: [id])
+  qtyOrdered   Int
+  qtyReceived  Int      @default(0)
+  unitCost     BigInt
+
+  receptions   POReceptionItem[]
+
+  @@index([poId])
+  @@index([productId])
+}
+
+model POReception {
+  id        BigInt   @id @default(autoincrement())
+  poId      BigInt
+  po        PurchaseOrder @relation(fields: [poId], references: [id], onDelete: Cascade)
+  receivedAt DateTime   @db.DateTime(3)
+  userId    BigInt
+  user      User     @relation(fields: [userId], references: [id])
+  items     POReceptionItem[]
+
+  @@index([poId])
+  @@index([receivedAt])
+}
+
+model POReceptionItem {
+  receptionId BigInt
+  reception   POReception @relation(fields: [receptionId], references: [id], onDelete: Cascade)
+  lineId      BigInt
+  line        PurchaseOrderLine @relation(fields: [lineId], references: [id], onDelete: Cascade)
+  qty         Int
+
+  @@id([receptionId, lineId])
+}
+
+model SupplierPayment {
+  id        BigInt   @id @default(autoincrement())
+  poId      BigInt
+  po        PurchaseOrder @relation(fields: [poId], references: [id], onDelete: Cascade)
+  amount    BigInt
+  method    PaymentMethod
+  paidAt    DateTime   @db.DateTime(3)
+  userId    BigInt
+  user      User     @relation(fields: [userId], references: [id])
+
+  @@index([poId])
+  @@index([paidAt])
+}
+
+enum POStatus {
+  draft
+  ordered
+  cancelled
+}
+
+// ─── Dépenses ───
+
+model ExpenseCategory {
+  id           BigInt   @id @default(autoincrement())
+  label        String   @unique @db.VarChar(80)
+  accountCode  String   @db.VarChar(10)
+  active       Boolean  @default(true)
+  expenses     Expense[]
+
+  @@index([label])
+}
+
+model Expense {
+  id               BigInt   @id @default(autoincrement())
+  expenseDate      DateTime   @db.Date
+  categoryId       BigInt
+  category         ExpenseCategory @relation(fields: [categoryId], references: [id])
+  label            String?  @db.VarChar(200)
+  beneficiary      String?  @db.VarChar(120)
+  reference        String?  @db.VarChar(60)
+  amount           BigInt
+  method           PaymentMethod
+  status           ExpenseStatus @default(pending)
+  createdBy        BigInt
+  creator          User     @relation("ExpenseCreatedBy", fields: [createdBy], references: [id])
+  validatedBy      BigInt?
+  validator        User?    @relation("ExpenseValidatedBy", fields: [validatedBy], references: [id])
+  validatedAt      DateTime?  @db.DateTime(3)
+  rejectReason     String?  @db.VarChar(255)
+  rejectionSeenBy  Json?    // array of user IDs
+  clientUuid       String?  @unique @db.Char(36)
+  createdAt        DateTime   @default(now()) @db.DateTime(3)
+  updatedAt        DateTime   @updatedAt @db.DateTime(3)
+
+  @@index([expenseDate])
+  @@index([categoryId])
+  @@index([status])
+  @@index([createdBy])
+  @@index([clientUuid])
+}
+
+enum ExpenseStatus {
+  pending
+  validated
+  rejected
+}
+
+// ─── Clôtures de caisse ───
+
+model CashClosure {
+  id                  BigInt   @id @default(autoincrement())
+  number              String   @unique @db.VarChar(40)
+  seq                 Int
+  userId              BigInt
+  user                User     @relation(fields: [userId], references: [id])
+  periodFrom          DateTime?  @db.DateTime(3)
+  periodTo            DateTime   @db.DateTime(3)
+  ticketsCount        Int
+  revenue             BigInt
+  byMethod            Json     // Record<PaymentMethod, number>
+  depositsByMethod    Json     // Record<PaymentMethod, number>
+  depositsTotal       BigInt
+  customerDiscounts   BigInt
+  extraDiscounts      BigInt
+  bonusTotal          BigInt
+  cancelledCount      Int
+  cancelledAmount     BigInt
+  topProducts         Json
+  tickets             Json
+  floatAmount         BigInt
+  cashExpected        BigInt
+  cashCounted         BigInt
+  variance            BigInt
+  note                String?  @db.VarChar(255)
+  seenBy              Json?    // array of user IDs
+  reopenedAt          DateTime?  @db.DateTime(3)
+  reopenedBy          BigInt?
+  reopenReason        String?  @db.VarChar(255)
+  clientUuid          String?  @unique @db.Char(36)
+  closedAt            DateTime   @db.DateTime(3)
+
+  @@index([userId])
+  @@index([closedAt])
+  @@index([reopenedAt])
+  @@index([clientUuid])
+}
+
+// ─── Journal d'audit (append-only) ───
+
+model AuditLog {
+  id            BigInt   @id @default(autoincrement())
+  at            DateTime   @default(now()) @db.DateTime(3)
+  userId        BigInt?
+  user          User?    @relation(fields: [userId], references: [id])
+  userName      String?  @db.VarChar(120)
+  role          String?  @db.VarChar(20)
+  deviceId      String?  @db.Char(36)
+  deviceLabel   String?  @db.VarChar(120)
+  kind          AuditKind
+  entity        String?  @db.VarChar(40)
+  entityId      BigInt?
+  message       String   @db.VarChar(500)
+  changes       Json?
+
+  @@index([at])
+  @@index([userId, at])
+  @@index([kind, at])
+}
+
+enum AuditKind {
+  create
+  update
+  delete
+  login
+  login_fail
+  lock
+  unlock
+  reject_sale
+  reopen
+  doc
+  nav
+  cart
+  setting
+}

@@ -1,0 +1,106 @@
+version: '3.8'
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    container_name: icecask-caddy
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile
+      - caddy-data:/data
+      - caddy-config:/config
+      - ../apps/web/dist:/var/www/html:ro
+    depends_on:
+      - api
+    networks:
+      - icecask
+    restart: unless-stopped
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+  api:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.api
+    container_name: icecask-api
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: "mysql://icecask:${MYSQL_PASSWORD}@db:3306/icecask?charset=utf8mb4&timezone=UTC"
+      PORT: 3000
+      APP_ORIGIN: "https://${DOMAIN:-gestion.icecask.cm}"
+      JWT_SECRET: ${JWT_SECRET}
+      REFRESH_SECRET: ${REFRESH_SECRET}
+      TZ: ${TZ:-Africa/Douala}
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - icecask
+    restart: unless-stopped
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+  db:
+    image: mysql:8.0
+    container_name: icecask-db
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: icecask
+      MYSQL_USER: icecask
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+      TZ: ${TZ:-Africa/Douala}
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --default-time-zone=+00:00
+      - --max_allowed_packet=64M
+      - --innodb-buffer-pool-size=256M
+    volumes:
+      - icecask-db:/var/lib/mysql
+    networks:
+      - icecask
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p${MYSQL_ROOT_PASSWORD}"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+  backup:
+    image: mysql:8.0
+    container_name: icecask-backup
+    environment:
+      MYSQL_PWD: ${MYSQL_ROOT_PASSWORD}
+    volumes:
+      - icecask-backups:/var/backups/icecask
+      - ./backup.sh:/backup.sh:ro
+    entrypoint: ["sh", "-c", "chmod +x /backup.sh && /backup.sh"]
+    depends_on:
+      - db
+    networks:
+      - icecask
+    restart: "no"
+
+volumes:
+  icecask-db:
+  icecask-backups:
+  caddy-data:
+  caddy-config:
+
+networks:
+  icecask:
+    driver: bridge

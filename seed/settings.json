@@ -1,0 +1,28 @@
+{
+  "shop": {
+    "name": "Ice & Cask",
+    "slogan": "Vins, Champagnes & Spiritueux",
+    "address": "Douala, Cameroun",
+    "phone": "+237 6 00 00 00 00",
+    "email": "contact@icecask.cm",
+    "niu": "P000000000",
+    "rccm": "RC/DLA/2026/B/0000"
+  },
+  "invoiceNote": "Merci de votre confiance. Paiement à 30 jours.",
+  "ticketNote": "À consommer avec modération. L'abus d'alcool est dangereux pour la santé.",
+  "autoTicket": true,
+  "bonusRate": 2,
+  "defaultMargin": 0.25,
+  "minDefault": 2,
+  "coverDays": 30,
+  "lockMin": 5,
+  "float": "0",
+  "opening": {
+    "cash": "0",
+    "momo": "0",
+    "om": "0",
+    "bank": "0",
+    "account": "0"
+  },
+  "methods": ["cash", "momo", "om", "bank", "account"]
+}

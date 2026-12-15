@@ -1,0 +1,17 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "outDir": "dist",
+    "rootDir": "src",
+    "declaration": true,
+    "declarationMap": true,
+    "composite": false,
+    "baseUrl": ".",
+    "paths": {
+      "@icecask/shared/*": ["../../packages/shared/dist/*"]
+    },
+    "types": ["node", "express"]
+  },
+  "include": ["src/**/*", "prisma/**/*"],
+  "exclude": ["node_modules", "dist", "vitest.config.ts"]
+}
