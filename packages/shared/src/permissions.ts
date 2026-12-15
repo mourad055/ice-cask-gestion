@@ -37,7 +37,7 @@ export type NextFunction = ExpressNextFunction;
  */
 export function requirePermission(permission: PermissionKey) {
   return (req: Request, res: Response, next: ExpressNextFunction): void => {
-    const user = (req as AuthRequest).user;
+    const user = (req as Request & { user?: AuthUser }).user;
 
     if (!user) {
       res.status(401).json({
@@ -65,7 +65,7 @@ export function requirePermission(permission: PermissionKey) {
  */
 export function requireAnyPermission(...permissions: PermissionKey[]) {
   return (req: Request, res: Response, next: ExpressNextFunction): void => {
-    const user = (req as AuthRequest).user;
+    const user = (req as Request & { user?: AuthUser }).user;
 
     if (!user) {
       res.status(401).json({ code: 'UNAUTHORIZED', message: 'Authentification requise' });
@@ -92,7 +92,7 @@ export function requireAnyPermission(...permissions: PermissionKey[]) {
  */
 export function requireAllPermissions(...permissions: PermissionKey[]) {
   return (req: Request, res: Response, next: ExpressNextFunction): void => {
-    const user = (req as AuthRequest).user;
+    const user = (req as Request & { user?: AuthUser }).user;
 
     if (!user) {
       res.status(401).json({ code: 'UNAUTHORIZED', message: 'Authentification requise' });

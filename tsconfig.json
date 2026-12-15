@@ -17,7 +17,7 @@
     "skipLibCheck": true,
     "baseUrl": ".",
     "paths": {
-      "@icecask/shared/*": ["packages/shared/src/*"],
+      "@icecask/shared/*": ["packages/shared/dist/*"],
       "@icecask/api/*": ["apps/api/src/*"],
       "@icecask/web/*": ["apps/web/src/*"]
     }

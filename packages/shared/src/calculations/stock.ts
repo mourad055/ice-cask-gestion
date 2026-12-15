@@ -132,6 +132,33 @@ export function getStockStatus(state: ProductStockState, minDefault: number): St
 }
 
 /**
+ * Simplified version for when you just have stock qty and minStock.
+ * Assumes hasMovements = true if stock > 0 or minStock > 0.
+ */
+export function getSimpleStockStatus(
+  qty: number,
+  minStock: number,
+  hasMovements: boolean = true,
+  onOrderUnits: number = 0
+): StockStatusResult {
+  const min = minStock > 0 ? minStock : 2; // fallback default
+
+  if (qty <= 0 && onOrderUnits > 0) {
+    return { status: 'en_commande', label: 'En commande', color: 'blue' };
+  }
+  if (!hasMovements) {
+    return { status: 'pas_en_stock', label: 'Pas en stock', color: 'gray' };
+  }
+  if (qty <= 0) {
+    return { status: 'rupture', label: 'Rupture', color: 'red' };
+  }
+  if (qty <= min) {
+    return { status: 'stock_bas', label: 'Stock bas', color: 'orange' };
+  }
+  return { status: 'ok', label: 'OK', color: 'green' };
+}
+
+/**
  * Calcule la valeur du stock au coût et au prix de vente.
  */
 export function calculateStockValue(

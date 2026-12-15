@@ -16,6 +16,11 @@ import authRoutes from './routes/auth.js';
 import usersRoutes from './routes/users.js';
 import settingsRoutes from './routes/settings.js';
 import healthRoutes from './routes/health.js';
+import productsRoutes from './routes/products.js';
+import categoriesRoutes from './routes/categories.js';
+import suppliersRoutes from './routes/suppliers.js';
+import stockRoutes from './routes/stock.js';
+import receptionsRoutes from './routes/receptions.js';
 import { prisma as defaultPrisma } from './prisma/client.js';
 
 export interface AppDependencies {
@@ -64,6 +69,11 @@ export function buildApp(deps: AppDependencies = {}) {
   app.use('/api/auth', authRoutes);
   app.use('/api/users', usersRoutes);
   app.use('/api/settings', settingsRoutes);
+  app.use('/api/products', productsRoutes);
+  app.use('/api/categories', categoriesRoutes);
+  app.use('/api/suppliers', suppliersRoutes);
+  app.use('/api/stock', stockRoutes);
+  app.use('/api/receptions', receptionsRoutes);
   app.use('/api', healthRoutes);
 
   // ─── 404 ───

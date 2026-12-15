@@ -150,6 +150,21 @@ export const updateCategorySchema = createCategorySchema.partial();
 
 export type UpdateCategoryInput = z.infer<typeof updateCategorySchema>;
 
+export const categoryQuerySchema = paginationSchema.extend({
+  q: z.string().optional(),
+  active: z.coerce.boolean().optional(),
+  sort: z.enum(['name', 'sort', 'createdAt']).default('sort'),
+  order: z.enum(['asc', 'desc']).default('asc')
+});
+
+export type CategoryQueryInput = z.infer<typeof categoryQuerySchema>;
+
+export const categoryIdSchema = z.object({
+  id: z.string().regex(/^\d+$/, 'ID invalide')
+});
+
+export type CategoryIdParams = z.infer<typeof categoryIdSchema>;
+
 /* ─── Suppliers ─── */
 
 export const createSupplierSchema = z.object({
@@ -164,6 +179,21 @@ export type CreateSupplierInput = z.infer<typeof createSupplierSchema>;
 export const updateSupplierSchema = createSupplierSchema.partial();
 
 export type UpdateSupplierInput = z.infer<typeof updateSupplierSchema>;
+
+export const supplierQuerySchema = paginationSchema.extend({
+  q: z.string().optional(),
+  active: z.coerce.boolean().optional(),
+  sort: z.enum(['name', 'createdAt']).default('name'),
+  order: z.enum(['asc', 'desc']).default('asc')
+});
+
+export type SupplierQueryInput = z.infer<typeof supplierQuerySchema>;
+
+export const supplierIdSchema = z.object({
+  id: z.string().regex(/^\d+$/, 'ID invalide')
+});
+
+export type SupplierIdParams = z.infer<typeof supplierIdSchema>;
 
 /* ─── Products ─── */
 
@@ -218,13 +248,54 @@ export const inventorySchema = z.object({
 
 export type InventoryInput = z.infer<typeof inventorySchema>;
 
+export const stockMovementQuerySchema = paginationSchema.merge(dateRangeSchema).extend({
+  productId: z.string().regex(/^\d+$/).optional(),
+  type: z.enum(STOCK_MOVEMENT_TYPES).optional(),
+  reason: z.enum(ADJUSTMENT_REASONS).optional(),
+  userId: z.string().regex(/^\d+$/).optional(),
+  sort: z.enum(['occurredAt', 'createdAt', 'type']).default('occurredAt'),
+  order: z.enum(['asc', 'desc']).default('desc')
+});
+
+export type StockMovementQueryInput = z.infer<typeof stockMovementQuerySchema>;
+
 export const importProductsSchema = z.object({
   products: z.array(createProductSchema.omit({ legacyId: true }).extend({
     legacyId: z.string().max(20)
-  }))
+  })),
+  clearExisting: z.boolean().default(false)
 });
 
 export type ImportProductsInput = z.infer<typeof importProductsSchema>;
+
+/* ─── Product Queries ─── */
+
+export const productQuerySchema = paginationSchema.merge(dateRangeSchema).extend({
+  q: z.string().optional(),
+  categoryId: optionalPositiveInt,
+  supplierId: optionalPositiveInt,
+  active: z.coerce.boolean().optional(),
+  lowStock: z.coerce.boolean().optional(),
+  sort: z.enum(['name', 'createdAt', 'updatedAt', 'price']).default('name'),
+  order: z.enum(['asc', 'desc']).default('asc')
+});
+
+export type ProductQueryInput = z.infer<typeof productQuerySchema>;
+
+export const productIdSchema = z.object({
+  id: z.string().regex(/^\d+$/, 'ID invalide')
+});
+
+export type ProductIdParams = z.infer<typeof productIdSchema>;
+
+export const stockAdjustmentSchema = z.object({
+  qty: z.coerce.number().int(), // signé
+  reason: z.enum(ADJUSTMENT_REASONS),
+  note: z.string().max(255).optional().nullable(),
+  clientUuid: uuid.optional()
+});
+
+export type StockAdjustmentInput = z.infer<typeof stockAdjustmentSchema>;
 
 /* ─── Customers ─── */
 
@@ -371,6 +442,28 @@ export const payPOSchema = z.object({
 });
 
 export type PayPOInput = z.infer<typeof payPOSchema>;
+
+/* ─── Simplified Receptions (MVP) ─── */
+
+export const receptionLineSchema = z.object({
+  productId: positiveInt,
+  qty: z.coerce.number().int().positive(),
+  unitCost: bigIntString
+});
+
+export type ReceptionLineInput = z.infer<typeof receptionLineSchema>;
+
+export const createReceptionSchema = z.object({
+  supplierId: optionalPositiveInt,
+  supplierName: z.string().max(120).optional().nullable(),
+  receptionDate: dateISO,
+  reference: z.string().max(120).optional().nullable(),
+  note: z.string().max(255).optional().nullable(),
+  lines: z.array(receptionLineSchema).min(1, 'Au moins une ligne'),
+  clientUuid: uuid.optional()
+});
+
+export type CreateReceptionInput = z.infer<typeof createReceptionSchema>;
 
 /* ─── Expenses ─── */
 
