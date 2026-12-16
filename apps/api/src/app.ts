@@ -21,6 +21,14 @@ import categoriesRoutes from './routes/categories.js';
 import suppliersRoutes from './routes/suppliers.js';
 import stockRoutes from './routes/stock.js';
 import receptionsRoutes from './routes/receptions.js';
+import purchaseOrdersRoutes, { reorderRouter } from './routes/purchaseOrders.js';
+import salesRoutes from './routes/sales.js';
+import customersRoutes from './routes/customers.js';
+import closuresRoutes from './routes/closures.js';
+import expensesRoutes, { expenseCategoriesRouter } from './routes/expenses.js';
+import accountingRoutes, { exportsRouter } from './routes/accounting.js';
+import dashboardRoutes from './routes/dashboard.js';
+import auditRoutes from './routes/audit.js';
 import { prisma as defaultPrisma } from './prisma/client.js';
 
 export interface AppDependencies {
@@ -74,6 +82,17 @@ export function buildApp(deps: AppDependencies = {}) {
   app.use('/api/suppliers', suppliersRoutes);
   app.use('/api/stock', stockRoutes);
   app.use('/api/receptions', receptionsRoutes);
+  app.use('/api/purchase-orders', purchaseOrdersRoutes);
+  app.use('/api/reorder-suggestions', reorderRouter);
+  app.use('/api/sales', salesRoutes);
+  app.use('/api/customers', customersRoutes);
+  app.use('/api/closures', closuresRoutes);
+  app.use('/api/expenses', expensesRoutes);
+  app.use('/api/expense-categories', expenseCategoriesRouter);
+  app.use('/api/accounting', accountingRoutes);
+  app.use('/api/exports', exportsRouter);
+  app.use('/api/dashboard', dashboardRoutes);
+  app.use('/api/audit', auditRoutes);
   app.use('/api', healthRoutes);
 
   // ─── 404 ───

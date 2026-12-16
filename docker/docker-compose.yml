@@ -4,6 +4,8 @@ services:
   caddy:
     image: caddy:2-alpine
     container_name: icecask-caddy
+    environment:
+      DOMAIN: ${DOMAIN:-gestion.icecask.cm}
     ports:
       - "80:80"
       - "443:443"

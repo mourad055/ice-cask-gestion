@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <rect width="64" height="64" rx="14" fill="#1a1a1a"/>
+  <rect x="3" y="3" width="58" height="58" rx="11" stroke="#a98236" stroke-width="1.5" stroke-opacity="0.65"/>
+  <!-- Wine glass / chalice -->
+  <path d="M22 14h20l-2 11c-.8 4.4-4.2 7.5-8 7.5s-7.2-3.1-8-7.5l-2-11z" stroke="#c9a052" stroke-width="2.4" stroke-linejoin="round"/>
+  <path d="M24 22h16" stroke="#a98236" stroke-width="2" stroke-linecap="round"/>
+  <path d="M32 32.5V47" stroke="#c9a052" stroke-width="2.4" stroke-linecap="round"/>
+  <path d="M23 48.5h18" stroke="#c9a052" stroke-width="2.4" stroke-linecap="round"/>
+  <!-- Ice diamond accent -->
+  <path d="M32 16.5l3 3.5-3 3.5-3-3.5 3-3.5z" fill="#c9a052"/>
+</svg>

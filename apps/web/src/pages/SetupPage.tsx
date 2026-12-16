@@ -5,10 +5,11 @@
 
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
-import { zodResolver } from '@hookform/resolvers/zod';
+import { zodResolver } from '../utils/zodResolver';
 import { z } from 'zod';
-import { AlertCircle, CheckCircle, Copy, Loader2, Eye, EyeOff } from 'lucide-react';
+import { AlertCircle, CheckCircle, Copy, Loader2, Eye, EyeOff, Sun, Moon, Monitor } from 'lucide-react';
 import { useTheme } from '../components/ThemeProvider';
+import { BrandLogo } from '../components/BrandLogo';
 import { cn } from '../utils/cn';
 import { api } from '../services/api';
 
@@ -48,14 +49,15 @@ export function SetupPage() {
     setIsSubmitting(true);
 
     try {
-      const response = await api.setupAdmin({
+      const response = (await api.setupAdmin({
         login: data.login,
         name: data.name,
         password: data.password
-      });
+      })) as any;
 
-      if (response.data?.recoveryCode) {
-        setRecoveryCode(response.data.recoveryCode);
+      const code = response?.data?.recoveryCode ?? response?.recoveryCode;
+      if (code) {
+        setRecoveryCode(code);
       }
       setShowRecovery(true);
       setStep('success');
@@ -144,10 +146,7 @@ export function SetupPage() {
     <div className="min-h-screen flex items-center justify-center bg-cream p-4">
       <div className="w-full max-w-md">
         <div className="flex items-center justify-between mb-8">
-          <div>
-            <h1 className="font-cinzel text-3xl text-black">Ice & Cask</h1>
-            <p className="text-gray-500 mt-1">Première installation</p>
-          </div>
+          <BrandLogo variant="full" size="lg" subtitle="Première installation" className="items-center" />
 
           <div className="flex items-center gap-2">
             <button

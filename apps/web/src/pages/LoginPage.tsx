@@ -6,11 +6,12 @@
 
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
-import { zodResolver } from '@hookform/resolvers/zod';
+import { zodResolver } from '../utils/zodResolver';
 import { z } from 'zod';
-import { Lock, Eye, EyeOff, AlertCircle, Loader2 } from 'lucide-react';
+import { Lock, Eye, EyeOff, AlertCircle, Loader2, Sun, Moon, Monitor } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { useTheme } from '../components/ThemeProvider';
+import { BrandLogo } from '../components/BrandLogo';
 import { cn, formatDateTimeFR } from '../utils/cn';
 import { api } from '../services/api';
 
@@ -62,10 +63,7 @@ export function LoginPage() {
       <div className="w-full max-w-md">
         {/* Header avec logo et sélecteur thème */}
         <div className="flex items-center justify-between mb-8">
-          <div>
-            <h1 className="font-cinzel text-3xl text-black">Ice & Cask</h1>
-            <p className="text-gray-500 mt-1">Gestion de cave</p>
-          </div>
+          <BrandLogo variant="full" size="lg" subtitle="Terroirs d’exception" className="items-center" />
 
           {/* Sélecteur thème */}
           <div className="flex items-center gap-2">
@@ -183,14 +181,6 @@ export function LoginPage() {
               )}
             </button>
           </form>
-
-          {/* Lien vers setup si première installation */}
-          <p className="mt-6 text-center text-sm text-gray-500">
-            Première installation ?{' '}
-            <a href="/setup" className="text-gold-dark hover:text-gold font-medium">
-              Configurer l'administrateur
-            </a>
-          </p>
 
           {/* Info version */}
           <p className="mt-8 text-center text-xs text-gray-400">

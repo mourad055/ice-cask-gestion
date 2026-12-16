@@ -4,25 +4,34 @@
  */
 
 import { Suspense, lazy, useEffect } from 'react';
-import { Routes, Route, Navigate, Outlet } from 'react-router-dom';
-import { useAuth, useViewAccess } from './hooks/useAuth';
+import { Routes, Route, Navigate } from 'react-router-dom';
+import { useAuth, useViewAccess, usePermission } from './hooks/useAuth';
+import { PermissionKey } from '@icecask/shared/constants';
 import { useTheme } from './components/ThemeProvider';
 import { Layout } from './components/Layout';
 import { LoginPage } from './pages/LoginPage';
 import { SetupPage } from './pages/SetupPage';
 import { Toaster } from 'sonner';
 
-// Pages paresseuses (code splitting)
+function PlaceholderPage({ title }: { title: string }) {
+  return (
+    <div className="p-6">
+      <h2 className="font-cinzel text-2xl text-black mb-2">{title}</h2>
+      <p className="text-gray-600">Module en cours de construction.</p>
+    </div>
+  );
+}
+
 const DashboardPage = lazy(() => import('./pages/DashboardPage').then(m => ({ default: m.DashboardPage })));
 const SellPage = lazy(() => import('./pages/SellPage').then(m => ({ default: m.SellPage })));
-const SalesPage = lazy(() => import('./pages/SalesPage').then(m => ({ default: m.SellPage })));
+const SalesPage = lazy(() => import('./pages/SalesPage').then(m => ({ default: m.SalesPage })));
 const ProductsPage = lazy(() => import('./pages/ProductsPage').then(m => ({ default: m.ProductsPage })));
 const StockPage = lazy(() => import('./pages/StockPage').then(m => ({ default: m.StockPage })));
 const PurchaseOrdersPage = lazy(() => import('./pages/PurchaseOrdersPage').then(m => ({ default: m.PurchaseOrdersPage })));
 const CustomersPage = lazy(() => import('./pages/CustomersPage').then(m => ({ default: m.CustomersPage })));
+const ClosuresPage = lazy(() => import('./pages/ClosuresPage').then(m => ({ default: m.ClosuresPage })));
 const ExpensesPage = lazy(() => import('./pages/ExpensesPage').then(m => ({ default: m.ExpensesPage })));
 const AccountingPage = lazy(() => import('./pages/AccountingPage').then(m => ({ default: m.AccountingPage })));
-const ClosuresPage = lazy(() => import('./pages/ClosuresPage').then(m => ({ default: m.ClosuresPage })));
 const AuditPage = lazy(() => import('./pages/AuditPage').then(m => ({ default: m.AuditPage })));
 const SettingsPage = lazy(() => import('./pages/SettingsPage').then(m => ({ default: m.SettingsPage })));
 const ProfilePage = lazy(() => import('./pages/ProfilePage').then(m => ({ default: m.ProfilePage })));
@@ -59,11 +68,12 @@ function LoadingFallback() {
 function ProtectedRoute({ children, requiredView, requiredPermission }: {
   children: React.ReactNode;
   requiredView?: string;
-  requiredPermission?: string;
+  requiredPermission?: PermissionKey;
 }) {
-  const { isAuthenticated, isLoading, user } = useAuth();
+  const { isAuthenticated, isLoading } = useAuth();
   const hasView = useViewAccess(requiredView || '');
-  const hasPermission = requiredPermission ? usePermission(requiredPermission) : true;
+  const permissionCheck = usePermission(requiredPermission || 'sell');
+  const hasPermission = requiredPermission ? permissionCheck : true;
 
   if (isLoading) {
     return <LoadingFallback />;
@@ -251,7 +261,7 @@ function PrivateRoutes() {
  * Composant principal de l'application.
  */
 export default function App() {
-  const { isLoading } = useAuth();
+  const { isAuthenticated, isLoading } = useAuth();
   const { resolvedTheme } = useTheme();
 
   // Appliquer le thème au document
@@ -264,12 +274,16 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-cream">
-      <Layout>
-        <Suspense fallback={<PageSkeleton />}>
-          <PrivateRoutes />
-        </Suspense>
-      </Layout>
+    <div className="min-h-screen bg-cream dark:bg-neutral-950 text-neutral-900 dark:text-neutral-100">
+      {isAuthenticated ? (
+        <Layout>
+          <Suspense fallback={<PageSkeleton />}>
+            <PrivateRoutes />
+          </Suspense>
+        </Layout>
+      ) : (
+        <PublicRoutes />
+      )}
       <Toaster position="bottom-right" theme="system" />
     </div>
   );

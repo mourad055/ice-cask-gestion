@@ -12,6 +12,7 @@ import {
   importProductsSchema,
 } from '@icecask/shared/schemas';
 import { writeAuditLog } from '../prisma/client.js';
+import { summarizeMovements } from '../utils/stock.js';
 
 const router = Router();
 
@@ -68,33 +69,23 @@ router.get(
     const productIds = products.map((p) => p.id);
     const stockMovements = await prisma.stockMovement.findMany({
       where: { productId: { in: productIds } },
-      select: { productId: true, type: true, qty: true, unitCost: true },
+      select: { productId: true, type: true, qty: true, unitCost: true, occurredAt: true },
+      orderBy: { occurredAt: 'asc' },
     });
 
-    const stockByProduct = new Map<bigint, { stock: number; avgCost: bigint }>();
+    const movementsByProduct = new Map<bigint, typeof stockMovements>();
     for (const mv of stockMovements) {
-      const pid = mv.productId;
-      const existing = stockByProduct.get(pid) || { stock: 0, avgCost: 0n };
-      const qty = Number(mv.qty);
-      const cost = mv.unitCost;
-
-      if (mv.type === 'initial' || mv.type === 'reception') {
-        existing.stock += qty;
-        if (cost > 0) {
-          const newTotalCost = existing.avgCost * BigInt(existing.stock - qty) + cost * BigInt(qty);
-          existing.avgCost = existing.stock > 0 ? newTotalCost / BigInt(existing.stock) : 0n;
-        }
-      } else if (mv.type === 'sale' || mv.type === 'adjustment') {
-        existing.stock -= qty;
-      } else if (mv.type === 'sale_cancel') {
-        existing.stock += qty;
-      }
-      stockByProduct.set(pid, existing);
+      const list = movementsByProduct.get(mv.productId) || [];
+      list.push(mv);
+      movementsByProduct.set(mv.productId, list);
     }
 
     const enriched = products.map((p) => {
-      const stockInfo = stockByProduct.get(p.id) || { stock: 0, avgCost: 0n };
+      const mvs = movementsByProduct.get(p.id) || [];
+      const stockInfo = summarizeMovements(mvs, p.refCost);
       const minStock = p.minStock ?? 0;
+      const stockStatus =
+        stockInfo.stock <= 0 ? 'out' : stockInfo.stock <= minStock ? 'low' : 'ok';
       return {
         ...p,
         id: p.id.toString(),
@@ -105,7 +96,7 @@ router.get(
         refCost: p.refCost.toString(),
         avgCost: stockInfo.avgCost.toString(),
         currentStock: stockInfo.stock,
-        stockStatus: stockInfo.stock <= minStock ? 'low' : stockInfo.stock === 0 ? 'out' : 'ok',
+        stockStatus,
       };
     });
 
@@ -154,26 +145,11 @@ router.get(
     // Calculate current stock and avg cost
     const allMovements = await prisma.stockMovement.findMany({
       where: { productId: product.id },
+      select: { type: true, qty: true, unitCost: true, occurredAt: true },
       orderBy: { occurredAt: 'asc' },
     });
 
-    let stock = 0;
-    let avgCost = 0n;
-    for (const mv of allMovements) {
-      const qty = Number(mv.qty);
-      const cost = mv.unitCost;
-      if (mv.type === 'initial' || mv.type === 'reception') {
-        stock += qty;
-        if (cost > 0) {
-          const newTotalCost = avgCost * BigInt(stock - qty) + cost * BigInt(qty);
-          avgCost = stock > 0 ? newTotalCost / BigInt(stock) : 0n;
-        }
-      } else if (mv.type === 'sale' || mv.type === 'adjustment') {
-        stock -= qty;
-      } else if (mv.type === 'sale_cancel') {
-        stock += qty;
-      }
-    }
+    const { stock, avgCost } = summarizeMovements(allMovements, product.refCost);
 
     res.json({
       ...product,
@@ -442,21 +418,12 @@ router.post(
     const product = await prisma.product.findUnique({ where: { id: productId } });
     if (!product) throw BusinessError.notFound('Produit');
 
-    // Calculate current stock to warn if negative
-    const movements = await prisma.stockMovement.findMany({
+    // Calculate current stock to warn if negative (qty is signed)
+    const agg = await prisma.stockMovement.aggregate({
       where: { productId },
-      select: { type: true, qty: true },
+      _sum: { qty: true },
     });
-
-    let currentStock = 0;
-    for (const mv of movements) {
-      const q = Number(mv.qty);
-      if (mv.type === 'initial' || mv.type === 'reception' || mv.type === 'sale_cancel') {
-        currentStock += q;
-      } else {
-        currentStock -= q;
-      }
-    }
+    const currentStock = Number(agg._sum.qty || 0);
 
     const newStock = currentStock + qty;
     if (newStock < 0) {
@@ -469,7 +436,7 @@ router.post(
         productId,
         type: 'adjustment',
         reason,
-        qty: Math.abs(qty), // Always positive, type indicates direction
+        qty, // Signed: positive for additions, negative for removals
         unitCost: product.avgCost,
         userId: req.user!.id,
         deviceId: req.deviceId,

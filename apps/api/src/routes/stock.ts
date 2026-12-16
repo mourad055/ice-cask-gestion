@@ -8,8 +8,9 @@ import {
   stockMovementQuerySchema,
   productIdSchema,
 } from '@icecask/shared/schemas';
-import { calculateCurrentStock, calculateAvgCost, getSimpleStockStatus, StockStatusResult } from '@icecask/shared/calculations/stock.js';
+import { getSimpleStockStatus, StockStatusResult } from '@icecask/shared/calculations/stock.js';
 import { writeAuditLog } from '../prisma/client.js';
+import { summarizeMovements } from '../utils/stock.js';
 
 const router = Router();
 
@@ -94,36 +95,22 @@ router.get(
     const productIds = products.map((p) => p.id);
     const movements = await prisma.stockMovement.findMany({
       where: { productId: { in: productIds } },
+      select: { productId: true, type: true, qty: true, unitCost: true, occurredAt: true },
       orderBy: { occurredAt: 'asc' },
     });
 
-    // Calculate stock per product
-    const stockMap = new Map<bigint, { stock: number; avgCost: bigint; lastCost: bigint }>();
+    const movementsByProduct = new Map<bigint, typeof movements>();
     for (const mv of movements) {
-      const pid = mv.productId;
-      const existing = stockMap.get(pid) || { stock: 0, avgCost: 0n, lastCost: 0n };
-      const qty = Number(mv.qty);
-      const cost = mv.unitCost;
-
-      if (mv.type === 'initial' || mv.type === 'reception') {
-        existing.stock += qty;
-        if (cost > 0) {
-          const newTotalCost = existing.avgCost * BigInt(existing.stock - qty) + cost * BigInt(qty);
-          existing.avgCost = existing.stock > 0 ? newTotalCost / BigInt(existing.stock) : 0n;
-          existing.lastCost = cost;
-        }
-      } else if (mv.type === 'sale' || mv.type === 'adjustment') {
-        existing.stock -= qty;
-      } else if (mv.type === 'sale_cancel') {
-        existing.stock += qty;
-      }
-      stockMap.set(pid, existing);
+      const list = movementsByProduct.get(mv.productId) || [];
+      list.push(mv);
+      movementsByProduct.set(mv.productId, list);
     }
 
     const inventory = products.map((p) => {
-      const info = stockMap.get(p.id) || { stock: 0, avgCost: 0n, lastCost: 0n };
+      const mvs = movementsByProduct.get(p.id) || [];
+      const info = summarizeMovements(mvs, p.refCost);
       const minStock = p.minStock ?? 0;
-      const status = getSimpleStockStatus(info.stock, minStock, true, 0) as StockStatusResult;
+      const status = getSimpleStockStatus(info.stock, minStock, info.hasMovements, 0) as StockStatusResult;
       const value = info.avgCost * BigInt(info.stock);
 
       return {
@@ -189,20 +176,21 @@ router.get(
     });
 
     let stock = 0;
-    let avgCost = 0n;
+    let totalInQty = 0n;
+    let totalInCost = 0n;
+    let avgCost = product.refCost;
+    let hasMovements = false;
     const history = movements.map((mv) => {
       const qty = Number(mv.qty);
       const cost = mv.unitCost;
+      stock += qty;
       if (mv.type === 'initial' || mv.type === 'reception') {
-        stock += qty;
-        if (cost > 0) {
-          const newTotalCost = avgCost * BigInt(stock - qty) + cost * BigInt(qty);
-          avgCost = stock > 0 ? newTotalCost / BigInt(stock) : 0n;
+        hasMovements = true;
+        if (qty > 0 && cost > 0n) {
+          totalInQty += BigInt(qty);
+          totalInCost += cost * BigInt(qty);
+          avgCost = totalInCost / totalInQty;
         }
-      } else if (mv.type === 'sale' || mv.type === 'adjustment') {
-        stock -= qty;
-      } else if (mv.type === 'sale_cancel') {
-        stock += qty;
       }
       return {
         ...mv,
@@ -217,7 +205,7 @@ router.get(
     });
 
     const minStock = product.minStock ?? 0;
-    const status = getSimpleStockStatus(stock, minStock, true, 0) as StockStatusResult;
+    const status = getSimpleStockStatus(stock, minStock, hasMovements, 0) as StockStatusResult;
 
     res.json({
       product: {
@@ -249,56 +237,61 @@ router.post(
   asyncHandler(async (req, res) => {
     const { lines, note, clientUuid } = req.body;
 
-    const results = { created: 0, adjustments: [] as Array<{ productId: string; qty: number; reason: string }> };
+    // Idempotency check if clientUuid provided
+    if (clientUuid) {
+      const existing = await prisma.stockMovement.findUnique({ where: { clientUuid } });
+      if (existing) {
+        return res.json({ created: 0, adjustments: [], duplicate: true });
+      }
+    }
 
-    for (const line of lines) {
-      const productId = BigInt(line.productId);
-      const countedQty = line.countedQty;
+    const results = await prisma.$transaction(async (tx) => {
+      const summary = { created: 0, adjustments: [] as Array<{ productId: string; qty: number; reason: string }> };
+      let clientUuidUsed = false;
 
-      // Get current stock
-      const movements = await prisma.stockMovement.findMany({
-        where: { productId },
-        select: { type: true, qty: true },
-      });
+      for (const line of lines) {
+        const productId = BigInt(line.productId);
+        const countedQty = line.countedQty;
 
-      let currentStock = 0;
-      for (const mv of movements) {
-        const q = Number(mv.qty);
-        if (mv.type === 'initial' || mv.type === 'reception' || mv.type === 'sale_cancel') {
-          currentStock += q;
-        } else {
-          currentStock -= q;
+        // Current stock = sum of signed qty
+        const agg = await tx.stockMovement.aggregate({
+          where: { productId },
+          _sum: { qty: true },
+        });
+        const currentStock = Number(agg._sum.qty || 0);
+
+        const diff = countedQty - currentStock;
+        if (diff !== 0) {
+          const product = await tx.product.findUnique({ where: { id: productId } });
+          if (!product) continue;
+
+          await tx.stockMovement.create({
+            data: {
+              productId,
+              type: 'adjustment',
+              reason: 'inventaire',
+              qty: diff, // Signed difference
+              unitCost: product.avgCost,
+              userId: req.user!.id,
+              deviceId: req.deviceId,
+              clientUuid: !clientUuidUsed && clientUuid ? clientUuid : null,
+              note: note || `Inventaire: écart ${diff > 0 ? '+' : ''}${diff}`,
+              occurredAt: new Date(),
+            },
+          });
+          clientUuidUsed = true;
+
+          summary.adjustments.push({
+            productId: productId.toString(),
+            qty: diff,
+            reason: 'inventaire',
+          });
+          summary.created++;
         }
       }
 
-      const diff = countedQty - currentStock;
-      if (diff !== 0) {
-        const product = await prisma.product.findUnique({ where: { id: productId } });
-        if (!product) continue;
-
-        const movement = await prisma.stockMovement.create({
-          data: {
-            productId,
-            type: 'adjustment',
-            reason: 'inventaire',
-            qty: Math.abs(diff),
-            unitCost: product.avgCost,
-            userId: req.user!.id,
-            deviceId: req.deviceId,
-            clientUuid,
-            note: note || `Inventaire: écart ${diff > 0 ? '+' : ''}${diff}`,
-            occurredAt: new Date(),
-          },
-        });
-
-        results.adjustments.push({
-          productId: productId.toString(),
-          qty: diff,
-          reason: 'inventaire',
-        });
-        results.created++;
-      }
-    }
+      return summary;
+    });
 
     await writeAuditLog({
       userId: Number(req.user!.id),
@@ -334,26 +327,23 @@ router.get(
     const productIds = products.map((p) => p.id);
     const movements = await prisma.stockMovement.findMany({
       where: { productId: { in: productIds } },
+      select: { productId: true, type: true, qty: true, unitCost: true, occurredAt: true },
       orderBy: { occurredAt: 'asc' },
     });
 
-    const stockMap = new Map<bigint, number>();
+    const movementsByProduct = new Map<bigint, typeof movements>();
     for (const mv of movements) {
-      const pid = mv.productId;
-      const existing = stockMap.get(pid) || 0;
-      const qty = Number(mv.qty);
-      if (mv.type === 'initial' || mv.type === 'reception' || mv.type === 'sale_cancel') {
-        stockMap.set(pid, existing + qty);
-      } else {
-        stockMap.set(pid, existing - qty);
-      }
+      const list = movementsByProduct.get(mv.productId) || [];
+      list.push(mv);
+      movementsByProduct.set(mv.productId, list);
     }
 
     const lowStock = products
       .map((p) => {
-        const stock = stockMap.get(p.id) || 0;
+        const mvs = movementsByProduct.get(p.id) || [];
+        const info = summarizeMovements(mvs, p.refCost);
         const minStock = p.minStock ?? 0;
-        const status = getSimpleStockStatus(stock, minStock, true, 0) as StockStatusResult;
+        const status = getSimpleStockStatus(info.stock, minStock, info.hasMovements, 0) as StockStatusResult;
         return {
           product: {
             id: p.id.toString(),
@@ -362,7 +352,7 @@ router.get(
             unitLabel: p.unitLabel,
             category: p.category,
           },
-          currentStock: stock,
+          currentStock: info.stock,
           minStock,
           stockStatus: status,
         };

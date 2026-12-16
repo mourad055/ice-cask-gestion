@@ -1,9 +1,9 @@
 {
   admin off
-  email admin@${DOMAIN:-gestion.icecask.cm}
+  email admin@{$DOMAIN:gestion.icecask.cm}
 }
 
-https://${DOMAIN:-gestion.icecask.cm} {
+https://{$DOMAIN:gestion.icecask.cm} {
   # Security headers
   header {
     Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
@@ -13,24 +13,24 @@ https://${DOMAIN:-gestion.icecask.cm} {
     Permissions-Policy "geolocation=(), microphone=(), camera=()"
   }
 
-  # API proxy
-  handle_path /api/* {
-    reverse_proxy api:3000 {
-      header_up Host {host}
-      header_up X-Real-IP {remote_host}
-      header_up X-Forwarded-For {remote_host}
-      header_up X-Forwarded-Proto {scheme}
-    }
-  }
-
-  # SSE - no buffering for real-time
-  handle_path /api/events {
+  # SSE - no buffering for real-time (must be before /api/*)
+  handle /api/events {
     reverse_proxy api:3000 {
       header_up Host {host}
       header_up X-Real-IP {remote_host}
       header_up X-Forwarded-For {remote_host}
       header_up X-Forwarded-Proto {scheme}
       flush_interval -1
+    }
+  }
+
+  # API proxy (preserve /api prefix)
+  handle /api/* {
+    reverse_proxy api:3000 {
+      header_up Host {host}
+      header_up X-Real-IP {remote_host}
+      header_up X-Forwarded-For {remote_host}
+      header_up X-Forwarded-Proto {scheme}
     }
   }
 
@@ -54,6 +54,6 @@ https://${DOMAIN:-gestion.icecask.cm} {
 }
 
 # HTTP redirect to HTTPS
-http://${DOMAIN:-gestion.icecask.cm} {
+http://{$DOMAIN:gestion.icecask.cm} {
   redir https://{host}{uri} permanent
 }

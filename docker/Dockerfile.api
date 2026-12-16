@@ -16,10 +16,9 @@ RUN npm ci --workspaces --include-workspace-root
 # Copy source code
 COPY . .
 
-# Generate Prisma client
+# Generate Prisma client & build shared + API
 RUN npm run db:generate --workspace=apps/api
-
-# Build API
+RUN npm run build --workspace=packages/shared --if-present
 RUN npm run build --workspace=apps/api
 
 # Production stage
@@ -36,9 +35,9 @@ RUN apk add --no-cache \
 RUN addgroup -g 1001 -S nodejs && \
     adduser -S nodejs -u 1001 -G nodejs
 
-# Copy built application and dependencies
+# Copy built application and dependencies (root hoisted + workspace)
+COPY --from=builder --chown=nodejs:nodejs /app/node_modules ./node_modules
 COPY --from=builder --chown=nodejs:nodejs /app/apps/api/dist ./apps/api/dist
-COPY --from=builder --chown=nodejs:nodejs /app/apps/api/node_modules ./apps/api/node_modules
 COPY --from=builder --chown=nodejs:nodejs /app/apps/api/package.json ./apps/api/package.json
 COPY --from=builder --chown=nodejs:nodejs /app/apps/api/prisma ./apps/api/prisma
 COPY --from=builder --chown=nodejs:nodejs /app/packages/shared ./packages/shared
@@ -51,4 +50,4 @@ EXPOSE 3000
 ENV NODE_ENV=production
 
 # Run migrations and start
-CMD ["sh", "-c", "npx prisma migrate deploy && node apps/api/dist/index.js"]
+CMD ["sh", "-c", "npx prisma migrate deploy --schema=apps/api/prisma/schema.prisma && node apps/api/dist/index.js"]

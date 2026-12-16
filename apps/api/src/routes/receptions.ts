@@ -25,6 +25,14 @@ router.post(
   asyncHandler(async (req, res) => {
     const { supplierId, supplierName, receptionDate, reference, note, lines, clientUuid } = req.body;
 
+    // Idempotency check if clientUuid provided
+    if (clientUuid) {
+      const existing = await prisma.stockMovement.findUnique({ where: { clientUuid } });
+      if (existing) {
+        return res.status(200).json({ data: [], duplicate: true });
+      }
+    }
+
     // If supplierId provided, verify it exists
     if (supplierId) {
       const supplier = await prisma.supplier.findUnique({ where: { id: BigInt(supplierId) } });
@@ -32,19 +40,22 @@ router.post(
     }
 
     // Verify all products exist
-    const productIds = lines.map((l: ReceptionLineInput) => BigInt(l.productId));
+    const uniqueProductIds = Array.from(
+      new Set<bigint>(lines.map((l: ReceptionLineInput) => BigInt(l.productId)))
+    );
     const products = await prisma.product.findMany({
-      where: { id: { in: productIds } },
-      select: { id: true, name: true, avgCost: true },
+      where: { id: { in: uniqueProductIds } },
+      select: { id: true, name: true, avgCost: true, refCost: true },
     });
 
-    if (products.length !== productIds.length) {
+    if (products.length !== uniqueProductIds.length) {
       throw BusinessError.notFound('Un ou plusieurs produits introuvables');
     }
 
     // Create stock movements for each line in a transaction
     const results = await prisma.$transaction(async (tx) => {
       const createdMovements = [];
+      let clientUuidUsed = false;
 
       for (const line of lines) {
         const productId = BigInt(line.productId);
@@ -60,7 +71,7 @@ router.post(
         });
         const currentStock = Number(currentStockAgg._sum.qty || 0);
         const currentAvgCost = Number(product.avgCost);
-        const refCost = Number(product.avgCost); // Use current avgCost as refCost fallback
+        const refCost = Number(product.refCost);
 
         // Create stock movement (reason is null for 'reception' type)
         const movement = await tx.stockMovement.create({
@@ -72,11 +83,12 @@ router.post(
             unitCost,
             userId: req.user!.id,
             deviceId: req.deviceId,
-            clientUuid,
+            clientUuid: !clientUuidUsed && clientUuid ? clientUuid : null,
             note: note || `Réception${supplierName ? ` de ${supplierName}` : ''}${reference ? ` (${reference})` : ''}`,
             occurredAt: new Date(receptionDate),
           },
         });
+        clientUuidUsed = true;
 
         // Update product avgCost (PMP)
         const newAvgCost = updateAvgCostAfterReception(
@@ -91,6 +103,7 @@ router.post(
           where: { id: productId },
           data: { avgCost: BigInt(newAvgCost) },
         });
+        product.avgCost = BigInt(newAvgCost);
 
         createdMovements.push({
           ...movement,

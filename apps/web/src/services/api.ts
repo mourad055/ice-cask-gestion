@@ -3,7 +3,7 @@
  * Gestion automatique des tokens, erreurs, retry.
  */
 
-const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:3000';
+const API_BASE = import.meta.env.VITE_API_URL ?? '';
 
 interface ApiResponse<T> {
   data?: T;
@@ -29,7 +29,8 @@ class ApiClient {
 
   private async request<T>(
     endpoint: string,
-    options: RequestInit = {}
+    options: RequestInit = {},
+    retried = false
   ): Promise<ApiResponse<T>> {
     const url = `${this.baseUrl}${endpoint}`;
 
@@ -50,6 +51,23 @@ class ApiClient {
       credentials: 'include' // Important pour les cookies httpOnly
     });
 
+    if (
+      response.status === 401 &&
+      !retried &&
+      !endpoint.startsWith('/api/auth/login') &&
+      !endpoint.startsWith('/api/auth/refresh') &&
+      !endpoint.startsWith('/api/auth/me')
+    ) {
+      const refreshRes = await fetch(`${this.baseUrl}/api/auth/refresh`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: deviceId ? { 'X-Device-ID': deviceId } : undefined
+      });
+      if (refreshRes.ok) {
+        return this.request<T>(endpoint, options, true);
+      }
+    }
+
     const data = await response.json().catch(() => ({})) as ApiResponse<T>;
 
     if (!response.ok) {
@@ -65,44 +83,47 @@ class ApiClient {
 
   // ─── Auth ───
   async login(login: string, password: string, deviceId?: string) {
-    return this.request<{ accessToken: string; user: any }>('/auth/login', {
+    return this.request<{ accessToken: string; user: any }>('/api/auth/login', {
       method: 'POST',
       body: JSON.stringify({ login, password, deviceId })
     });
   }
 
   async refresh() {
-    return this.request<{ accessToken: string }>('/auth/refresh', { method: 'POST' });
+    return this.request<{ accessToken: string }>('/api/auth/refresh', { method: 'POST' });
   }
 
   async logout() {
-    return this.request('/auth/logout', { method: 'POST' });
+    return this.request('/api/auth/logout', { method: 'POST' });
   }
 
   async me() {
-    return this.request<any>('/auth/me');
+    return this.request<any>('/api/auth/me');
   }
 
   async unlock(login: string, password: string, deviceId?: string) {
-    return this.request<{ accessToken: string; user: any }>('/auth/unlock', {
+    return this.request<{ accessToken: string; user: any }>('/api/auth/unlock', {
       method: 'POST',
       body: JSON.stringify({ login, password, deviceId })
     });
   }
 
   async changePassword(currentPassword: string, newPassword: string) {
-    return this.request('/auth/password', {
+    return this.request('/api/auth/password', {
       method: 'PATCH',
       body: JSON.stringify({ currentPassword, newPassword })
     });
   }
 
   async setupAdmin(data: { login: string; name: string; password: string }) {
-    return this.request('/auth/setup', { method: 'POST', body: JSON.stringify(data) });
+    return this.request<{ recoveryCode: string; user?: any }>('/api/auth/setup', {
+      method: 'POST',
+      body: JSON.stringify(data)
+    });
   }
 
   async recoverAdmin(recoveryCode: string, newPassword: string) {
-    return this.request('/auth/recover-admin', {
+    return this.request('/api/auth/recover-admin', {
       method: 'POST',
       body: JSON.stringify({ recoveryCode, newPassword })
     });
@@ -110,8 +131,11 @@ class ApiClient {
 
   // ─── Users ───
   async getUsers(params?: { page?: number; pageSize?: number }) {
-    const qs = new URLSearchParams(params as any).toString();
-    return this.request<any[]>(`/api/users?${qs}`);
+    const entries = Object.entries(params || {})
+      .filter(([, v]) => v !== undefined)
+      .map(([k, v]) => [k, String(v)] as [string, string]);
+    const qs = new URLSearchParams(entries).toString();
+    return this.request<any[]>(`/api/users${qs ? `?${qs}` : ''}`);
   }
 
   async createUser(data: any) {
@@ -165,85 +189,114 @@ class ApiClient {
   }
 
   // ─── Products ───
-  async getProducts(params?: { categoryId?: number; active?: boolean; q?: string; page?: number; pageSize?: number }) {
-    const qs = new URLSearchParams(params as any).toString();
-    return this.request<any[]>(`/api/products?${qs}`);
+  async getProducts(params?: { categoryId?: string | number; supplierId?: string | number; active?: boolean; lowStock?: boolean; q?: string; page?: number; limit?: number }) {
+    const clean = Object.fromEntries(
+      Object.entries(params || {}).filter(([, v]) => v !== undefined && v !== '')
+    );
+    const qs = new URLSearchParams(clean as Record<string, string>).toString();
+    return this.request<any[]>(`/api/products${qs ? `?${qs}` : ''}`);
   }
 
-  async getProduct(id: number) {
+  async getProduct(id: number | string) {
     return this.request<any>(`/api/products/${id}`);
-  }
-
-  async getProductMovements(id: number) {
-    return this.request<any[]>(`/api/products/${id}/movements`);
   }
 
   async createProduct(data: any) {
     return this.request<any>('/api/products', { method: 'POST', body: JSON.stringify(data) });
   }
 
-  async updateProduct(id: number, data: any) {
+  async updateProduct(id: number | string, data: any) {
     return this.request<any>(`/api/products/${id}`, { method: 'PATCH', body: JSON.stringify(data) });
   }
 
-  async adjustStock(id: number, data: any) {
+  async adjustStock(id: number | string, data: any) {
     return this.request<any>(`/api/products/${id}/adjust`, { method: 'POST', body: JSON.stringify(data) });
-  }
-
-  async inventory(data: any) {
-    return this.request<any>('/api/products/inventory', { method: 'POST', body: JSON.stringify(data) });
   }
 
   async importProducts(data: any) {
     return this.request<any>('/api/products/import', { method: 'POST', body: JSON.stringify(data) });
   }
 
-  // ─── Customers ───
-  async getCustomers(params?: { q?: string; active?: boolean; debtor?: boolean; creditor?: boolean; page?: number; pageSize?: number }) {
-    const qs = new URLSearchParams(params as any).toString();
-    return this.request<any[]>(`/api/customers?${qs}`);
+  // ─── Stock & Receptions ───
+  async getStockInventory() {
+    return this.request<any[]>('/api/stock/inventory');
   }
 
-  async getCustomer(id: number) {
+  async getLowStock() {
+    return this.request<any[]>('/api/stock/low');
+  }
+
+  async getStockMovements(params?: { productId?: string | number; type?: string; page?: number; limit?: number }) {
+    const clean = Object.fromEntries(
+      Object.entries(params || {}).filter(([, v]) => v !== undefined && v !== '')
+    );
+    const qs = new URLSearchParams(clean as Record<string, string>).toString();
+    return this.request<any[]>(`/api/stock/movements${qs ? `?${qs}` : ''}`);
+  }
+
+  async inventory(data: any) {
+    return this.request<any>('/api/stock/inventory', { method: 'POST', body: JSON.stringify(data) });
+  }
+
+  async createReception(data: any) {
+    return this.request<any>('/api/receptions', { method: 'POST', body: JSON.stringify(data) });
+  }
+
+  // ─── Customers ───
+  async getCustomers(params?: { q?: string; active?: boolean; debtor?: boolean; creditor?: boolean; page?: number; pageSize?: number }) {
+    const clean = Object.fromEntries(
+      Object.entries(params || {}).filter(([, v]) => v !== undefined && v !== '')
+    );
+    const qs = new URLSearchParams(clean as Record<string, string>).toString();
+    return this.request<any[]>(`/api/customers${qs ? `?${qs}` : ''}`);
+  }
+
+  async getCustomer(id: number | string) {
     return this.request<any>(`/api/customers/${id}`);
   }
 
-  async getCustomerLedger(id: number, params?: { page?: number; pageSize?: number }) {
-    const qs = new URLSearchParams(params as any).toString();
-    return this.request<any[]>(`/api/customers/${id}/ledger?${qs}`);
+  async getCustomerLedger(id: number | string, params?: { page?: number; pageSize?: number }) {
+    const entries = Object.entries(params || {})
+      .filter(([, v]) => v !== undefined)
+      .map(([k, v]) => [k, String(v)] as [string, string]);
+    const qs = new URLSearchParams(entries).toString();
+    return this.request<any[]>(`/api/customers/${id}/ledger${qs ? `?${qs}` : ''}`);
   }
 
   async createCustomer(data: any) {
     return this.request<any>('/api/customers', { method: 'POST', body: JSON.stringify(data) });
   }
 
-  async updateCustomer(id: number, data: any) {
+  async updateCustomer(id: number | string, data: any) {
     return this.request<any>(`/api/customers/${id}`, { method: 'PATCH', body: JSON.stringify(data) });
   }
 
-  async depositCustomer(id: number, data: any) {
+  async depositCustomer(id: number | string, data: any) {
     return this.request<any>(`/api/customers/${id}/deposit`, { method: 'POST', body: JSON.stringify(data) });
   }
 
-  async withdrawCustomer(id: number, data: any) {
+  async withdrawCustomer(id: number | string, data: any) {
     return this.request<any>(`/api/customers/${id}/withdraw`, { method: 'POST', body: JSON.stringify(data) });
   }
 
-  async reverseCustomerPayment(id: number, data: any) {
+  async reverseCustomerPayment(id: number | string, data: any) {
     return this.request<any>(`/api/customers/${id}/reverse`, { method: 'POST', body: JSON.stringify(data) });
   }
 
-  async getCustomerStatement(id: number, date: string) {
-    return this.request<any>(`/api/customers/${id}/statement?date=${date}`);
+  async getCustomerStatement(id: number | string, date?: string) {
+    return this.request<any>(`/api/customers/${id}/statement${date ? `?date=${date}` : ''}`);
   }
 
   // ─── Sales ───
-  async getSales(params?: { from?: string; to?: string; userId?: number; page?: number; pageSize?: number }) {
-    const qs = new URLSearchParams(params as any).toString();
-    return this.request<any[]>(`/api/sales?${qs}`);
+  async getSales(params?: { from?: string; to?: string; userId?: number | string; status?: string; page?: number; pageSize?: number }) {
+    const clean = Object.fromEntries(
+      Object.entries(params || {}).filter(([, v]) => v !== undefined && v !== '')
+    );
+    const qs = new URLSearchParams(clean as Record<string, string>).toString();
+    return this.request<any[]>(`/api/sales${qs ? `?${qs}` : ''}`);
   }
 
-  async getSale(id: number) {
+  async getSale(id: number | string) {
     return this.request<any>(`/api/sales/${id}`);
   }
 
@@ -251,14 +304,17 @@ class ApiClient {
     return this.request<any>('/api/sales', { method: 'POST', body: JSON.stringify(data) });
   }
 
-  async cancelSale(id: number, reason: string) {
+  async cancelSale(id: number | string, reason: string) {
     return this.request<any>(`/api/sales/${id}/cancel`, { method: 'POST', body: JSON.stringify({ reason }) });
   }
 
   // ─── Purchase Orders ───
   async getPurchaseOrders(params?: { status?: string; page?: number; pageSize?: number }) {
-    const qs = new URLSearchParams(params as any).toString();
-    return this.request<any[]>(`/api/purchase-orders?${qs}`);
+    const clean = Object.fromEntries(
+      Object.entries(params || {}).filter(([, v]) => v !== undefined && v !== '')
+    );
+    const qs = new URLSearchParams(clean as Record<string, string>).toString();
+    return this.request<any[]>(`/api/purchase-orders${qs ? `?${qs}` : ''}`);
   }
 
   async getPurchaseOrder(id: number) {
@@ -294,12 +350,15 @@ class ApiClient {
   }
 
   // ─── Expenses ───
-  async getExpenses(params?: { status?: string; categoryId?: number; from?: string; to?: string; page?: number; pageSize?: number }) {
-    const qs = new URLSearchParams(params as any).toString();
-    return this.request<any[]>(`/api/expenses?${qs}`);
+  async getExpenses(params?: { status?: string; categoryId?: number | string; from?: string; to?: string; page?: number; pageSize?: number }) {
+    const entries = Object.entries(params || {})
+      .filter(([, v]) => v !== undefined && v !== '')
+      .map(([k, v]) => [k, String(v)] as [string, string]);
+    const qs = new URLSearchParams(entries).toString();
+    return this.request<any[]>(`/api/expenses${qs ? `?${qs}` : ''}`);
   }
 
-  async getExpense(id: number) {
+  async getExpense(id: number | string) {
     return this.request<any>(`/api/expenses/${id}`);
   }
 
@@ -307,11 +366,11 @@ class ApiClient {
     return this.request<any>('/api/expenses', { method: 'POST', body: JSON.stringify(data) });
   }
 
-  async updateExpense(id: number, data: any) {
+  async updateExpense(id: number | string, data: any) {
     return this.request<any>(`/api/expenses/${id}`, { method: 'PATCH', body: JSON.stringify(data) });
   }
 
-  async validateExpense(id: number, status: 'validated' | 'rejected', rejectReason?: string) {
+  async validateExpense(id: number | string, status: 'validated' | 'rejected', rejectReason?: string) {
     return this.request<any>(`/api/expenses/${id}/${status}`, { method: 'POST', body: JSON.stringify({ rejectReason }) });
   }
 
@@ -320,8 +379,10 @@ class ApiClient {
   }
 
   // ─── Cash Closures ───
-  async getClosurePreview() {
-    return this.request<any>('/api/closures/preview');
+  async getClosurePreview(cashCounted?: string) {
+    return this.request<any>(
+      `/api/closures/preview${cashCounted ? `?cashCounted=${encodeURIComponent(cashCounted)}` : ''}`
+    );
   }
 
   async closeCash(data: any) {
@@ -329,27 +390,36 @@ class ApiClient {
   }
 
   async getClosures(params?: { page?: number; pageSize?: number }) {
-    const qs = new URLSearchParams(params as any).toString();
-    return this.request<any[]>(`/api/closures?${qs}`);
+    const entries = Object.entries(params || {})
+      .filter(([, v]) => v !== undefined)
+      .map(([k, v]) => [k, String(v)] as [string, string]);
+    const qs = new URLSearchParams(entries).toString();
+    return this.request<any[]>(`/api/closures${qs ? `?${qs}` : ''}`);
   }
 
-  async reopenClosure(id: number, data: any) {
+  async reopenClosure(id: number | string, data: any) {
     return this.request<any>(`/api/closures/${id}/reopen`, { method: 'POST', body: JSON.stringify(data) });
   }
 
-  async markClosureSeen(id: number) {
+  async markClosureSeen(id: number | string) {
     return this.request<any>(`/api/closures/${id}/seen`, { method: 'POST' });
   }
 
   // ─── Accounting ───
   async getAccountingSummary(params?: { from?: string; to?: string }) {
-    const qs = new URLSearchParams(params as any).toString();
-    return this.request<any>(`/api/accounting/summary?${qs}`);
+    const entries = Object.entries(params || {})
+      .filter(([, v]) => v !== undefined && v !== '')
+      .map(([k, v]) => [k, String(v)] as [string, string]);
+    const qs = new URLSearchParams(entries).toString();
+    return this.request<any>(`/api/accounting/summary${qs ? `?${qs}` : ''}`);
   }
 
   async getCashflow(params?: { from?: string; to?: string }) {
-    const qs = new URLSearchParams(params as any).toString();
-    return this.request<any>(`/api/accounting/cashflow?${qs}`);
+    const entries = Object.entries(params || {})
+      .filter(([, v]) => v !== undefined && v !== '')
+      .map(([k, v]) => [k, String(v)] as [string, string]);
+    const qs = new URLSearchParams(entries).toString();
+    return this.request<any>(`/api/accounting/cashflow${qs ? `?${qs}` : ''}`);
   }
 
   async getLedger(params?: { from?: string; to?: string; page?: number; pageSize?: number }) {
@@ -373,8 +443,11 @@ class ApiClient {
 
   // ─── Audit ───
   async getAuditLogs(params?: { from?: string; to?: string; userId?: number; kind?: string; q?: string; hideNav?: boolean; page?: number; pageSize?: number }) {
-    const qs = new URLSearchParams(params as any).toString();
-    return this.request<any[]>(`/api/audit?${qs}`);
+    const entries = Object.entries(params || {})
+      .filter(([, v]) => v !== undefined && v !== '')
+      .map(([k, v]) => [k, String(v)] as [string, string]);
+    const qs = new URLSearchParams(entries).toString();
+    return this.request<any[]>(`/api/audit${qs ? `?${qs}` : ''}`);
   }
 
   // ─── Backup / Restore ───

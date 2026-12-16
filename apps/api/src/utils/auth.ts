@@ -5,7 +5,7 @@
 
 import argon2 from 'argon2';
 import { SignJWT, jwtVerify, JWTPayload } from 'jose';
-import { randomBytes } from 'crypto';
+import { createHash, randomBytes } from 'crypto';
 
 // Configuration depuis variables d'environnement
 const JWT_SECRET = new TextEncoder().encode(process.env['JWT_SECRET'] || 'dev-secret-change-me-32-chars-min');
@@ -97,8 +97,6 @@ export async function verifyRefreshToken(token: string): Promise<TokenPayload | 
  * Génère un hash SHA-256 pour stocker le refresh token en base.
  */
 export function hashRefreshToken(token: string): string {
-  // Note: en production, utiliser un hash plus lent ou pepper
-  const { createHash } = require('crypto');
   return createHash('sha256').update(token).digest('hex');
 }
 
@@ -168,11 +166,11 @@ export const cookieOptions = {
   httpOnly: true,
   secure: process.env['NODE_ENV'] === 'production',
   sameSite: 'lax' as const,
-  maxAge: REFRESH_TTL / 1000, // secondes
+  maxAge: REFRESH_TTL, // millisecondes (Express)
   path: '/'
 };
 
 export const accessCookieOptions = {
   ...cookieOptions,
-  maxAge: ACCESS_TTL / 1000
+  maxAge: ACCESS_TTL // millisecondes (Express)
 };

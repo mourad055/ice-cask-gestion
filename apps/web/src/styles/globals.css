@@ -1,8 +1,10 @@
-@import "tailwindcss";
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
 
 /* ─── Variables CSS — Identité visuelle Ice & Cask ─── */
 /* Noir profond, or (#a98236), crème — PRD §18 */
-@theme {
+:root {
   /* Couleurs principales */
   --color-gold: #a98236;
   --color-gold-light: #c9a052;
@@ -345,34 +347,81 @@ a:hover { color: var(--color-gold); }
 
 /* ─── Dark mode (via classe sur html) ─── */
 html.dark {
-  --color-cream: #1a1a1a;
-  --color-cream-dark: #2a2a2a;
-  --color-black: #fdfaf5;
-  --color-black-soft: #e5e5e5;
-  --color-gray-100: #262626;
-  --color-gray-200: #404040;
-  --color-gray-300: #525252;
-  --color-gray-400: #737373;
-  --color-gray-500: #a3a3a3;
-  --color-gray-600: #d4d4d4;
-  --color-gray-700: #e5e5e5;
-  --color-gray-800: #f5f5f5;
-  --color-gray-900: #fafafa;
-
+  color-scheme: dark;
   --color-success-bg: #14532d;
   --color-warning-bg: #713f12;
   --color-error-bg: #7f1d1d;
   --color-info-bg: #1e3a8a;
 }
 
-html.dark .card { border-color: var(--color-gray-700); }
-html.dark .input { background: var(--color-gray-900); border-color: var(--color-gray-700); color: var(--color-cream); }
-html.dark .input::placeholder { color: var(--color-gray-500); }
-html.dark .table th { background: var(--color-gray-800); color: var(--color-gray-400); }
-html.dark .table tbody tr:hover { background: var(--color-gray-800); }
-html.dark .btn-secondary { background: var(--color-cream); color: var(--color-black); }
-html.dark .btn-secondary:hover { background: var(--color-gray-100); }
-html.dark .btn-ghost { color: var(--color-gray-300); }
-html.dark .btn-ghost:hover { background: var(--color-gray-800); color: var(--color-cream); }
-html.dark .card-footer { background: var(--color-gray-800); border-color: var(--color-gray-700); }
-html.dark .badge-gray { background: var(--color-gray-700); color: var(--color-gray-300); }
+html.dark body {
+  background-color: #0a0a0a;
+  color: #f5f5f5;
+}
+
+html.dark h1,
+html.dark h2,
+html.dark h3,
+html.dark h4,
+html.dark h5,
+html.dark h6 {
+  color: #fafafa;
+}
+
+html.dark .bg-white { background-color: #171717; }
+html.dark .bg-white\/95 { background-color: rgba(23, 23, 23, 0.95); }
+html.dark .bg-cream { background-color: #0a0a0a; }
+html.dark .bg-cream-dark { background-color: #1f1f1f; }
+html.dark .bg-gray-50 { background-color: #1f1f1f; }
+html.dark .bg-gray-100 { background-color: #262626; }
+
+html.dark .border-gray-100,
+html.dark .border-gray-200,
+html.dark .border-gray-300 {
+  border-color: #2e2e2e;
+}
+
+html.dark .divide-gray-100 > :not([hidden]) ~ :not([hidden]),
+html.dark .divide-gray-200 > :not([hidden]) ~ :not([hidden]) {
+  border-color: #2e2e2e;
+}
+
+html.dark .text-black { color: #fafafa; }
+html.dark .text-gray-800,
+html.dark .text-gray-700 { color: #e5e5e5; }
+html.dark .text-gray-600 { color: #d4d4d4; }
+html.dark .text-gray-500 { color: #a3a3a3; }
+
+html.dark input:not([type='checkbox']):not([type='radio']),
+html.dark select,
+html.dark textarea {
+  background-color: #1f1f1f;
+  color: #f5f5f5;
+  border-color: #404040;
+}
+
+html.dark input::placeholder,
+html.dark textarea::placeholder {
+  color: #737373;
+}
+
+html.dark button.bg-black {
+  background-color: #a98236;
+  color: #ffffff;
+}
+
+html.dark button.bg-black:hover {
+  background-color: #8a6b2e;
+}
+
+html.dark .card { background-color: #171717; border-color: #2e2e2e; }
+html.dark .input { background: #1f1f1f; border-color: #404040; color: #f5f5f5; }
+html.dark .input::placeholder { color: #737373; }
+html.dark .table th { background: #1f1f1f; color: #d4d4d4; }
+html.dark .table tbody tr:hover { background: #262626; }
+html.dark .btn-secondary { background: #262626; color: #fafafa; }
+html.dark .btn-secondary:hover { background: #333333; }
+html.dark .btn-ghost { color: #e5e5e5; }
+html.dark .btn-ghost:hover { background: #262626; color: #fafafa; }
+html.dark .card-footer { background: #1f1f1f; border-color: #2e2e2e; }
+html.dark .badge-gray { background: #262626; color: #d4d4d4; }
